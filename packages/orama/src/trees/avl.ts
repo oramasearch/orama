@@ -270,10 +270,12 @@ export class AVLTree<K, V> {
       return
     }
 
-    if (node.v.size === 1) {
+    if (!node.v.delete(id)) {
+      return
+    }
+
+    if (node.v.size === 0) {
       this.root = this.removeNode(this.root, key)
-    } else {
-      node.v = new Set([...node.v.values()].filter((v) => v !== id))
     }
   }
 

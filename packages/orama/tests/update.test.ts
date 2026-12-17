@@ -1,5 +1,5 @@
 import t from 'tap'
-import { create, insert, getByID, update, updateMultiple, count } from '../src/index.js'
+import { create, insert, getByID, update, updateMultiple, count, search } from '../src/index.js'
 
 t.test('update method', async (t) => {
   t.test('should remove a document the old document and insert the new one', async (t) => {
@@ -36,6 +36,28 @@ t.test('update method', async (t) => {
     t.ok(newDoc)
 
     t.equal(count(db), 1)
+  })
+
+  t.test('should not drop other documents when updating a doc with duplicate number[] values', async (t) => {
+    const db = create({
+      schema: {
+        name: 'string',
+        scores: 'number[]'
+      } as const
+    })
+
+    const id1 = (await insert(db, { name: 'first', scores: [10, 10] })) as string
+    const id2 = (await insert(db, { name: 'second', scores: [10] })) as string
+
+    await update(db, id1, { name: 'first-updated', scores: [20] })
+
+    const res10 = await search(db, { where: { scores: { eq: 10 } } })
+    t.equal(res10.count, 1)
+    t.equal(res10.hits[0].id, id2)
+
+    const res20 = await search(db, { where: { scores: { eq: 20 } } })
+    t.equal(res20.count, 1)
+    t.equal(res20.hits[0].document.name, 'first-updated')
   })
 })
 
