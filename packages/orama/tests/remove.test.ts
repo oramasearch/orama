@@ -318,6 +318,24 @@ t.test(
   }
 )
 
+t.test('should not remove another document when deleting a doc with duplicate number[] entries', async (t) => {
+  const db = create({
+    schema: {
+      name: 'string',
+      scores: 'number[]'
+    } as const
+  })
+
+  const id1 = (await insert(db, { name: 'dup', scores: [42, 42] })) as string
+  const id2 = (await insert(db, { name: 'keep', scores: [42] })) as string
+
+  await remove(db, id1)
+
+  const res = await search(db, { where: { scores: { eq: 42 } } })
+  t.equal(res.count, 1)
+  t.equal(res.hits[0].id, id2)
+})
+
 function createSimpleDB() {
   let i = 0
   const db = create({
