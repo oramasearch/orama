@@ -58,7 +58,7 @@ export class RadixNode {
         // check if _output[w] exists and then add the doc to it
         // always check in own property to prevent access to inherited properties
         // fix https://github.com/oramasearch/orama/issues/137
-        if (getOwnProperty(output, w) !== null) {
+        if (getOwnProperty(output, w) == null) {
           if (tolerance) {
             const difference = Math.abs(term.length - w.length)
 
@@ -330,7 +330,7 @@ export class RadixNode {
         return false
       }
     }
-    return true
+    return node.e
   }
 
   public removeWord(term: string): boolean {
@@ -341,16 +341,36 @@ export class RadixNode {
     let node: RadixNode = this
     const termLength = term.length
     const stack: { parent: RadixNode; character: string }[] = []
-    for (let i = 0; i < termLength; i++) {
+    let i = 0
+
+    while (i < termLength) {
       const character = term[i]
-      if (node.c.has(character)) {
-        const childNode = node.c.get(character)!
-        stack.push({ parent: node, character })
-        i += childNode.s.length - 1
-        node = childNode
-      } else {
+      const childNode = node.c.get(character)
+
+      if (!childNode) {
         return false
       }
+
+      const edgeLabel = childNode.s
+      const edgeLabelLength = edgeLabel.length
+
+      if (i + edgeLabelLength > termLength) {
+        return false
+      }
+
+      for (let j = 0; j < edgeLabelLength; j++) {
+        if (edgeLabel[j] !== term[i + j]) {
+          return false
+        }
+      }
+
+      stack.push({ parent: node, character })
+      i += edgeLabelLength
+      node = childNode
+    }
+
+    if (!node.e) {
+      return false
     }
 
     // Remove documents from the node
@@ -364,6 +384,15 @@ export class RadixNode {
       node = parent
     }
 
+    // Compress redundant single-child intermediate node
+    if (stack.length > 0 && node.c.size === 1 && !node.e && node.d.size === 0) {
+      const { parent, character } = stack.pop()!
+      const onlyChild = node.c.values().next().value!
+      onlyChild.s = node.s + onlyChild.s
+      onlyChild.k = onlyChild.s[0]
+      parent.c.set(character, onlyChild)
+    }
+
     return true
   }
 
@@ -374,22 +403,54 @@ export class RadixNode {
 
     let node: RadixNode = this
     const termLength = term.length
-    for (let i = 0; i < termLength; i++) {
-      const character = term[i]
-      if (node.c.has(character)) {
-        const childNode = node.c.get(character)!
-        i += childNode.s.length - 1
-        node = childNode
+    let i = 0
 
-        if (exact && node.w !== term) {
-          // Do nothing if the exact condition is not met.
-        } else {
-          node.removeDocument(docID)
-        }
+    while (i < termLength) {
+      const character = term[i]
+      const childNode = node.c.get(character)
+
+      if (!childNode) {
+        return false
+      }
+
+      const edgeLabel = childNode.s
+      const edgeLabelLength = edgeLabel.length
+      let j = 0
+
+      while (j < edgeLabelLength && i + j < termLength && edgeLabel[j] === term[i + j]) {
+        j++
+      }
+
+      if (j === edgeLabelLength) {
+        node = childNode
+        i += j
+      } else if (!exact && i + j === termLength) {
+        node = childNode
+        i += j
       } else {
         return false
       }
     }
+
+    if (exact) {
+      if (!node.e) {
+        return false
+      }
+      node.removeDocument(docID)
+      return true
+    }
+
+    const stack: RadixNode[] = [node]
+    while (stack.length > 0) {
+      const current = stack.pop()!
+      if (current.e) {
+        current.removeDocument(docID)
+      }
+      if (current.c.size > 0) {
+        stack.push(...current.c.values())
+      }
+    }
+
     return true
   }
 

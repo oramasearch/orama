@@ -175,6 +175,128 @@ t.test('radix tree', (t) => {
     t.end()
   })
 
+  t.test('removeWord should not delete unrelated words sharing a prefix or first character', (t) => {
+    const tree = new RadixTree()
+    tree.insert('apple', 1)
+
+    t.equal(tree.removeWord('a'), false)
+    t.equal(tree.removeWord('app'), false)
+    t.equal(tree.removeWord('ax'), false)
+    t.equal(tree.removeWord('axxxx'), false)
+    t.equal(tree.contains('apple'), true)
+    t.strictSame(tree.find({ term: 'apple' }), { apple: [1] })
+
+    tree.insert('apply', 2)
+    t.equal(tree.removeWord('axxxe'), false)
+    t.equal(tree.removeWord('appl'), false)
+    t.equal(tree.contains('apple'), true)
+    t.equal(tree.contains('apply'), true)
+
+    t.end()
+  })
+
+  t.test('contains should return false for non-word prefixes, empty root, and deleted prefix words', (t) => {
+    const emptyTree = new RadixTree()
+    t.equal(emptyTree.contains(''), false)
+
+    const tree = new RadixTree()
+    tree.insert('apple', 1)
+    tree.insert('apply', 2)
+
+    // 'appl' is an internal split node, not a stored word
+    t.equal(tree.contains('appl'), false)
+
+    // Insert 'app', then delete 'app' while 'apple' and 'apply' remain
+    tree.insert('app', 3)
+    t.equal(tree.contains('app'), true)
+
+    t.equal(tree.removeWord('app'), true)
+    t.equal(tree.contains('app'), false)
+    t.strictSame(tree.find({ term: 'app', exact: true }), {})
+    t.strictSame(tree.find({ term: 'app' }), { apple: [1], apply: [2] })
+    // Deleting an already-deleted word should return false
+    t.equal(tree.removeWord('app'), false)
+
+    t.end()
+  })
+
+  t.test('removeWord should compact redundant single-child internal nodes and allow subsequent updates', (t) => {
+    const tree = new RadixTree()
+    tree.insert('apple', 1)
+    tree.insert('apples', 2)
+    tree.insert('apply', 3)
+
+    t.equal(tree.removeWord('apply'), true)
+    t.equal(tree.contains('apply'), false)
+    t.equal(tree.contains('apple'), true)
+    t.equal(tree.contains('apples'), true)
+    // 'appl' and 'e' should be merged back into edge 'apple'
+    t.equal(tree.c.get('a')?.s, 'apple')
+    t.strictSame(tree.find({ term: 'apple' }), { apple: [1], apples: [2] })
+
+    // Updating / re-inserting words after compaction should work properly
+    tree.insert('apricot', 4)
+    tree.insert('apply', 5)
+    t.strictSame(tree.find({ term: 'ap' }), { apple: [1], apples: [2], apricot: [4], apply: [5] })
+
+    // Deleting a word with a single child should compact it with its child
+    const tree2 = new RadixTree()
+    tree2.insert('app', 1)
+    tree2.insert('apple', 2)
+    t.equal(tree2.removeWord('app'), true)
+    t.equal(tree2.contains('app'), false)
+    t.equal(tree2.contains('apple'), true)
+    t.equal(tree2.c.get('a')?.s, 'apple')
+
+    t.end()
+  })
+
+  t.test('removeDocumentByWord should verify edge labels and handle exact=true and exact=false accurately', (t) => {
+    const tree = new RadixTree()
+    tree.insert('app', 1)
+    tree.insert('apple', 1)
+    tree.insert('apple', 2)
+    tree.insert('apply', 1)
+    tree.insert('banana', 1)
+
+    // exact=true with non-existent words sharing prefix/first char should return false and not mutate
+    t.equal(tree.removeDocumentByWord('a', 1, true), false)
+    t.equal(tree.removeDocumentByWord('ap', 1, true), false)
+    t.equal(tree.removeDocumentByWord('ax', 1, true), false)
+    t.equal(tree.removeDocumentByWord('appl', 1, true), false)
+    t.strictSame(tree.find({ term: 'app' }), { app: [1], apple: [1, 2], apply: [1] })
+
+    // exact=false with non-matching words should return false and NOT mutate existing nodes
+    t.equal(tree.removeDocumentByWord('ax', 1, false), false)
+    t.equal(tree.removeDocumentByWord('apricot', 1, false), false)
+    t.strictSame(tree.find({ term: 'app' }), { app: [1], apple: [1, 2], apply: [1] })
+
+    // exact=false on 'apple' should NOT remove doc from shorter ancestor 'app'
+    t.equal(tree.removeDocumentByWord('apple', 1, false), true)
+    t.strictSame(tree.find({ term: 'app', exact: true }), { app: [1] })
+    t.strictSame(tree.find({ term: 'apple', exact: true }), { apple: [2] })
+    t.strictSame(tree.find({ term: 'apply', exact: true }), { apply: [1] })
+
+    // Re-add doc 1 to 'apple', then remove by prefix 'ap' (mid-edge) with exact=false
+    tree.insert('apple', 1)
+    t.equal(tree.removeDocumentByWord('ap', 1, false), true)
+    t.strictSame(tree.find({ term: 'app' }), { app: [], apple: [2], apply: [] })
+    t.strictSame(tree.find({ term: 'banana' }), { banana: [1] })
+
+    t.end()
+  })
+
+  t.test('findAllWords should preserve existing entries in output object', (t) => {
+    const tree = new RadixTree()
+    tree.insert('apple', 1)
+
+    const output: Record<string, number[]> = { apple: [99] }
+    tree.findAllWords(output, 'apple')
+
+    t.strictSame(output, { apple: [99, 1] })
+    t.end()
+  })
+
   t.end()
 })
 
