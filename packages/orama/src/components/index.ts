@@ -211,6 +211,22 @@ export function create<T extends AnyOrama, TSchema extends T['schema']>(
   return index
 }
 
+// Tokenize each element independently so custom tokenizers and skip properties
+// continue to receive individual strings.
+function tokenizeStringArray(
+  values: string[],
+  tokenizer: Tokenizer,
+  language: string | undefined,
+  prop: string,
+  withCache: boolean
+): string[] {
+  const tokens = values.flatMap((value) => tokenizer.tokenize(value, language, prop, withCache))
+  if ('allowDuplicates' in tokenizer && tokenizer.allowDuplicates === true) {
+    return tokens
+  }
+  return Array.from(new Set(tokens))
+}
+
 function insertScalarBuilder(
   implementation: IIndex<Index>,
   index: Index,
@@ -234,10 +250,14 @@ function insertScalarBuilder(
         break
       }
       case 'Radix': {
-        const tokens = tokenizer.tokenize(value as string, language, prop, false)
+        const isArray = Array.isArray(value)
+        const tokens = isArray
+          ? tokenizeStringArray(value as string[], tokenizer, language, prop, false)
+          : tokenizer.tokenize(value as string, language, prop, false)
         implementation.insertDocumentScoreParameters(index, prop, internalId, tokens, docsCount)
 
-        for (const token of tokens) {
+        // Count each array token once per document, even when duplicates are enabled.
+        for (const token of isArray ? new Set(tokens) : tokens) {
           implementation.insertTokenScoreParameters(index, prop, internalId, tokens, token)
 
           node.insert(token, internalId)
@@ -285,7 +305,7 @@ export function insert(
     options
   )
 
-  if (!isArrayType(schemaType)) {
+  if (!isArrayType(schemaType) || schemaType === 'string[]') {
     return insertScalar(value)
   }
 
@@ -313,7 +333,7 @@ function removeScalar(
   id: DocumentID,
   internalId: InternalDocumentID,
   value: SearchableValue,
-  schemaType: ScalarSearchableType,
+  schemaType: SearchableType,
   language: string | undefined,
   tokenizer: Tokenizer,
   docsCount: number
@@ -334,11 +354,14 @@ function removeScalar(
       return true
     }
     case 'Radix': {
-      const tokens = tokenizer.tokenize(value as string, language, prop)
+      const isArray = Array.isArray(value)
+      const tokens = isArray
+        ? tokenizeStringArray(value as string[], tokenizer, language, prop, true)
+        : tokenizer.tokenize(value as string, language, prop)
 
       implementation.removeDocumentScoreParameters(index, prop, id, docsCount)
 
-      for (const token of tokens) {
+      for (const token of isArray ? new Set(tokens) : tokens) {
         implementation.removeTokenScoreParameters(index, prop, token)
         node.removeDocumentByWord(token, internalId)
       }
@@ -368,7 +391,7 @@ export function remove(
   tokenizer: Tokenizer,
   docsCount: number
 ): boolean {
-  if (!isArrayType(schemaType)) {
+  if (!isArrayType(schemaType) || schemaType === 'string[]') {
     return removeScalar(
       implementation,
       index,
@@ -376,7 +399,7 @@ export function remove(
       id,
       internalId,
       value,
-      schemaType as ScalarSearchableType,
+      schemaType,
       language,
       tokenizer,
       docsCount
