@@ -98,12 +98,15 @@ export function innerFullTextSearch<T extends AnyOrama>(
         // Check if any of the specified properties contain the exact search term
         for (const prop of propertiesToSearch) {
           const propValue = getPropValue(doc, prop)
-          if (typeof propValue === 'string') {
-            // Check if all search terms appear as complete words in the property value
+          const values = Array.isArray(propValue) ? propValue : [propValue]
+          for (const value of values) {
+            if (typeof value !== 'string') continue
+
+            // Check if all search terms appear as complete words in one string
             const hasAllTerms = searchTerms.every((searchTerm) => {
               // Create a regex that matches the term as a complete word (case-sensitive)
               const regex = new RegExp(`\\b${escapeRegex(searchTerm)}\\b`)
-              return regex.test(propValue)
+              return regex.test(value)
             })
             if (hasAllTerms) {
               return true
