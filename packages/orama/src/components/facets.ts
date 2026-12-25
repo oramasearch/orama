@@ -78,7 +78,8 @@ export function getFacets<T extends AnyOrama>(
           const alreadyInsertedValues = new Set<string>()
           const ranges = (facetsConfig[facet] as NumberFacetDefinition).ranges
           const calculateNumberFacet = calculateNumberFacetBuilder(ranges, facetValues, alreadyInsertedValues)
-          for (const v of facetValue as Array<number>) {
+          // Documents may omit the property: they match the search but add nothing to the facet
+          for (const v of (facetValue as Array<number> | undefined) ?? []) {
             calculateNumberFacet(v)
           }
           break
@@ -99,7 +100,7 @@ export function getFacets<T extends AnyOrama>(
             innerType,
             alreadyInsertedValues
           )
-          for (const v of facetValue as Array<FacetValue>) {
+          for (const v of (facetValue as Array<FacetValue> | undefined) ?? []) {
             calculateBooleanStringOrEnumFacet(v)
           }
           break
